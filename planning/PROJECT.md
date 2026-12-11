@@ -85,6 +85,12 @@ FinanceTracker will contain the following pages:
 - A short form to quick-add an income or expense
 
 
+> Budget page
+- The user sets a budget amount and a period: weekly, bi-weekly or monthly, plus the date the period starts from (periods repeat from that date)
+- Displays the remaining amount for the current period with a doughnut graph of spent vs. remaining
+- Lists the expenses made during the current period
+
+
 ## Other Features
 
 > Navbar

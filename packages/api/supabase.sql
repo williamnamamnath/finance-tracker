@@ -23,6 +23,15 @@ create table if not exists transactions (
   created_at timestamp with time zone default now()
 );
 
+-- budgets (one per user)
+create table if not exists budgets (
+  user_id bigint primary key references users(id) on delete cascade,
+  amount numeric not null,
+  period text not null check (period in ('weekly', 'bi-weekly', 'monthly')),
+  start_date date not null,
+  updated_at timestamp with time zone default now()
+);
+
 -- RPC function to sum by type
 create or replace function public.sum_transactions_by_type(p_user_id bigint, p_type text)
 returns table(sum numeric) language sql as $$

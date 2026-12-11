@@ -1,7 +1,14 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import CategoryDonut from "../components/CategoryDonut";
+import BudgetChart from "../components/BudgetChart";
 import { api } from "../api.ts";
 import { type Frequency, FREQUENCY_LABELS, generateOccurrences, toISODateString } from "../frequency.ts";
+import { type Budget, BUDGET_PERIOD_LABELS, getBudgetRange } from "../budget.ts";
+
+function formatDay(date: Date) {
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
 
 function relativeDate(dateStr: string) {
   const days = Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
@@ -15,6 +22,7 @@ function relativeDate(dateStr: string) {
 export default function Dashboard() {
   const [summary, setSummary] = useState({ totalIncome: 0, totalExpense: 0, balance: 0 });
   const [transactions, setTransactions] = useState<any[]>([]);
+  const [budget, setBudget] = useState<Budget | null>(null);
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
@@ -34,7 +42,25 @@ export default function Dashboard() {
     if (!token) return;
     api.get("/api/summary", { headers: { Authorization: `Bearer ${token}` } }).then(r => setSummary({ ...r.data, balance: r.data.totalIncome - r.data.totalExpense }));
     api.get("/api/transactions", { headers: { Authorization: `Bearer ${token}` } }).then(r => setTransactions(r.data.transactions));
+    api.get("/api/budget", { headers: { Authorization: `Bearer ${token}` } }).then(r => setBudget(r.data.budget)).catch(() => setBudget(null));
   }, []);
+
+  const budgetRange = useMemo(() => (budget ? getBudgetRange(budget) : null), [budget]);
+
+  // Only past/present expenses count toward the current budget period, matching the Budget page.
+  const budgetPeriodSpent = useMemo(() => {
+    if (!budget || !budgetRange) return 0;
+    const now = Date.now();
+    return transactions
+      .filter(t => t.type === "EXPENSE")
+      .filter(t => {
+        const time = new Date(t.date).getTime();
+        return time >= budgetRange.start.getTime() && time < budgetRange.end.getTime() && time <= now;
+      })
+      .reduce((sum, t) => sum + Number(t.amount), 0);
+  }, [transactions, budget, budgetRange]);
+
+  const budgetRemaining = budget ? budget.amount - budgetPeriodSpent : 0;
 
   const [chartTab, setChartTab] = useState<'expenses' | 'income' | 'all'>('expenses');
 
@@ -131,6 +157,38 @@ export default function Dashboard() {
     <div className="min-h-screen bg-[#F7F7F8]">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
         <h1 className="text-2xl font-bold text-gray-900 mb-6">Dashboard</h1>
+
+        {/* Budget */}
+        {budget && budgetRange ? (
+          <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-8">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-6">
+              <BudgetChart budget={budget.amount} spent={budgetPeriodSpent} />
+              <div className="flex-1 text-center sm:text-left">
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
+                  {BUDGET_PERIOD_LABELS[budget.period]} budget · {formatDay(budgetRange.start)} – {formatDay(new Date(budgetRange.end.getFullYear(), budgetRange.end.getMonth(), budgetRange.end.getDate() - 1))}
+                </p>
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mt-4">Remaining</p>
+                <p className={`text-4xl font-bold tabular-nums ${budgetRemaining < 0 ? "text-red-500" : "text-emerald-600"}`}>
+                  {budgetRemaining < 0 ? "-" : ""}${Math.abs(budgetRemaining).toFixed(2)}
+                </p>
+                {budgetRemaining < 0 && <p className="text-sm text-red-500 font-semibold mt-1">You are over budget for this period.</p>}
+                <p className="text-sm text-gray-500 mt-4">
+                  Spent <span className="font-semibold text-gray-800">${budgetPeriodSpent.toFixed(2)}</span> of <span className="font-semibold text-gray-800">${budget.amount.toFixed(2)}</span>
+                </p>
+                <Link to="/budget" className="inline-block mt-4 text-xs font-medium text-[#0A84FF] hover:text-blue-700 transition-colors">
+                  View budget
+                </Link>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-sm text-gray-500">You haven't set a budget yet. Set one to track your remaining spending.</p>
+            <Link to="/budget" className="h-10 px-5 inline-flex items-center justify-center bg-[#0A84FF] hover:bg-blue-600 text-white text-sm font-semibold rounded-lg transition-colors flex-shrink-0">
+              Set up budget
+            </Link>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
           <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">

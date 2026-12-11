@@ -6,6 +6,7 @@ import Signup from "./pages/Signup";
 import Dashboard from "./pages/Dashboard";
 import Income from "./pages/Income";
 import Expenses from "./pages/Expenses";
+import BudgetPage from "./pages/Budget";
 import Calendar from "./pages/Calendar";
 import Upcoming from "./pages/Upcoming";
 import PastTransactions from "./pages/PastTransactions";
@@ -32,6 +33,7 @@ function App() {
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/income" element={<Income />} />
             <Route path="/expenses" element={<Expenses />} />
+            <Route path="/budget" element={<BudgetPage />} />
             <Route path="/calendar" element={<Calendar />} />
             <Route path="/upcoming" element={<Upcoming />} />
             <Route path="/past-transactions" element={<PastTransactions />} />

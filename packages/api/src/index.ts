@@ -42,12 +42,23 @@ type TransactionRecord = {
   created_at: string;
 };
 
+type BudgetRecord = {
+  user_id: number;
+  amount: number;
+  period: string;
+  start_date: string;
+  updated_at: string;
+};
+
 type LocalStore = {
   users: UserRecord[];
   transactions: TransactionRecord[];
+  budgets: BudgetRecord[];
   nextUserId: number;
   nextTransactionId: number;
 };
+
+const BUDGET_PERIODS = ["weekly", "bi-weekly", "monthly"];
 
 let storageMode: "supabase" | "local" = supabase ? "supabase" : "local";
 
@@ -55,6 +66,7 @@ function defaultStore(): LocalStore {
   return {
     users: [],
     transactions: [],
+    budgets: [],
     nextUserId: 1,
     nextTransactionId: 1,
   };
@@ -69,6 +81,7 @@ async function readLocalStore(): Promise<LocalStore> {
     return {
       users: parsed.users ?? [],
       transactions: parsed.transactions ?? [],
+      budgets: parsed.budgets ?? [],
       nextUserId: parsed.nextUserId ?? 1,
       nextTransactionId: parsed.nextTransactionId ?? 1,
     };
@@ -313,6 +326,66 @@ async function deleteTransaction(id: number, userId: number): Promise<void> {
   await writeLocalStore(store);
 }
 
+async function getBudget(userId: number): Promise<BudgetRecord | null> {
+  if (storageMode === "supabase") {
+    const { data, error } = await supabase!
+      .from("budgets")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (!error) return (data as BudgetRecord | null) ?? null;
+    switchToLocalStorage(error);
+    if (storageMode === "supabase") throw error;
+  }
+
+  const store = await readLocalStore();
+  return store.budgets.find(budget => budget.user_id === userId) ?? null;
+}
+
+async function saveBudget(userId: number, input: {
+  amount: number;
+  period: string;
+  startDate: string;
+}): Promise<BudgetRecord> {
+  const record = {
+    user_id: userId,
+    amount: input.amount,
+    period: input.period,
+    start_date: input.startDate,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (storageMode === "supabase") {
+    const { data, error } = await supabase!
+      .from("budgets")
+      .upsert(record, { onConflict: "user_id" })
+      .select()
+      .single();
+
+    if (!error) return data as BudgetRecord;
+    switchToLocalStorage(error);
+    if (storageMode === "supabase") throw error;
+  }
+
+  const store = await readLocalStore();
+  const idx = store.budgets.findIndex(budget => budget.user_id === userId);
+  if (idx === -1) store.budgets.push(record);
+  else store.budgets[idx] = record;
+
+  await writeLocalStore(store);
+  return record;
+}
+
+function toBudgetResponse(record: BudgetRecord | null) {
+  if (!record) return null;
+  return {
+    amount: Number(record.amount),
+    period: record.period,
+    startDate: record.start_date,
+  };
+}
+
 async function getSummary(userId: number) {
   if (storageMode === "supabase") {
     const { data: incomesData, error: incomeError } = await supabase!.rpc("sum_transactions_by_type", {
@@ -458,6 +531,35 @@ app.get("/api/summary", auth, async (req: any, res) => {
   try {
     const summary = await getSummary(req.user.id);
     res.json(summary);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/budget", auth, async (req: any, res) => {
+  try {
+    const budget = await getBudget(req.user.id);
+    res.json({ budget: toBudgetResponse(budget) });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put("/api/budget", auth, async (req: any, res) => {
+  const { amount, period, startDate } = req.body;
+  const parsedAmount = Number(amount);
+  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    return res.status(400).json({ error: "amount must be a positive number" });
+  }
+  if (!BUDGET_PERIODS.includes(period)) {
+    return res.status(400).json({ error: "period must be weekly, bi-weekly or monthly" });
+  }
+  if (typeof startDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+    return res.status(400).json({ error: "startDate must be formatted as YYYY-MM-DD" });
+  }
+  try {
+    const budget = await saveBudget(req.user.id, { amount: parsedAmount, period, startDate });
+    res.json({ budget: toBudgetResponse(budget) });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
