@@ -3,3 +3,5 @@ packages/**/node_modules
 **/dev.db
 dist
 .env
+!.env.example
+packages/api/data/store.json

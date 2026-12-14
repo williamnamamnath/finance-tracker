@@ -9,14 +9,32 @@ import { createClient } from "@supabase/supabase-js";
 
 dotenv.config();
 
+const isProduction = process.env.NODE_ENV === "production";
+
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const supabase = supabaseUrl && supabaseKey
   ? createClient(supabaseUrl, supabaseKey)
   : null;
 const app = express();
-app.use(cors());
+
+// Comma-separated list of allowed origins, e.g. "https://my-app.netlify.app".
+// When unset, every origin is allowed (convenient for local development).
+const allowedOrigins = (process.env.CORS_ORIGIN ?? "")
+  .split(",")
+  .map(origin => origin.trim().replace(/\/$/, ""))
+  .filter(Boolean);
+app.use(cors(allowedOrigins.length ? { origin: allowedOrigins } : undefined));
 app.use(express.json());
+
+if (isProduction && !process.env.JWT_SECRET) {
+  console.error("JWT_SECRET must be set in production.");
+  process.exit(1);
+}
+if (isProduction && !supabase) {
+  console.error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in production.");
+  process.exit(1);
+}
 
 const JWT_SECRET = process.env.JWT_SECRET ?? "dev_secret_change_me";
 const DATA_FILE = path.join(__dirname, "..", "data", "store.json");
@@ -111,7 +129,10 @@ function isMissingSupabaseTable(error: any) {
   );
 }
 
+// The local JSON file is only a development convenience: hosts like Render wipe
+// the disk on every deploy/restart, so production never falls back to it.
 function switchToLocalStorage(error: any) {
+  if (isProduction) return;
   if (storageMode === "local") return;
   if (!isMissingSupabaseTable(error)) return;
 
@@ -124,7 +145,8 @@ async function detectStorageMode() {
   try {
     const { error } = await supabase.from("users").select("id").limit(1);
     switchToLocalStorage(error);
-  } catch {
+  } catch (error) {
+    if (isProduction) throw error;
     storageMode = "local";
     console.warn("Supabase unreachable at startup; using local file storage instead.");
   }
@@ -419,6 +441,10 @@ async function getSummary(userId: number) {
   );
 }
 
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok", storage: storageMode });
+});
+
 function sign(user: { id: number; email: string }) {
   return jwt.sign(user, JWT_SECRET, { expiresIn: "7d" });
 }
@@ -572,5 +598,5 @@ detectStorageMode()
     console.warn(`Storage detection failed: ${error.message}`);
   })
   .finally(() => {
-    app.listen(port, () => console.log(`API running on http://localhost:${port}`));
+    app.listen(port, () => console.log(`API running on port ${port} (storage: ${storageMode})`));
   });
